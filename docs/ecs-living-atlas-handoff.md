@@ -1,6 +1,6 @@
 # 在 ECS 将 Living Atlas 切换为 varianc.cn 首页
 
-在运行 Relay 的 ECS 上执行本手册。切换后，`https://varianc.cn/` 显示 Living Atlas V1.3，页眉和 RELAY 项目详情都链接到同域的 `/relay.html`。沿用现有 HTTPS 入口和 Relay 后端。
+在运行 Relay 的 ECS 上执行本手册。切换后，`https://varianc.cn/` 显示 Living Atlas V1.3，RELAY 项目详情链接到同域的 `/relay.html`。沿用现有 HTTPS 入口和 Relay 后端。
 
 ## 核对当前入口
 
@@ -58,7 +58,7 @@ location ^~ /api/atlas/ {
 
 如访问控制原本写在首页 `location` 内，把适用的规则放到实际提供 HTML 的内部静态路由，并确认入口的安全响应头仍然生效。保留既有的 Relay 页面、静态资源和其余 `/api/` 代理规则。用正在服务的 Nginx 实例执行配置检查和 reload。宿主机 Nginx 示例为 `sudo nginx -t && sudo systemctl reload nginx`。
 
-Atlas 后端接入时，将上述预留前缀替换为实际的同源代理。第一版接口使用 `/api/atlas/v1/`，由新服务定义请求和响应。当前首页无需调用 API。若切换 Relay 的访问地址，更新 `index.html` 的页眉入口。项目详情复用页眉链接的地址。
+Atlas 后端接入时，将上述预留前缀替换为实际的同源代理。第一版接口使用 `/api/atlas/v1/`，由新服务定义请求和响应。当前首页无需调用 API。若切换 Relay 的访问地址，更新 `index.html` 中 RELAY 项目的工作台地址。
 
 ## 验收与回退
 
@@ -75,6 +75,6 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$site/api/atlas/v1/"
 ```
 
 - 确认首页返回 Atlas 标题和 HTML，Relay 页面及 CSS、JS 返回 `200` 和各自的内容类型，Relay 健康结果和切换前一致，Atlas 预留路径返回 `404`。
-- 在浏览器打开首页，检查地图和项目节点。点击页眉 RELAY，再返回首页并从项目详情点击「在线工作台」。两处都应打开同域 `/relay.html`。在 Relay 用现有验收方式确认研究状态能通过 SSE 更新。
+- 在浏览器打开首页，检查地图和项目节点。点击 RELAY 节点并从项目详情点击「打开 Relay」，确认进入同域 `/relay.html`。在 Relay 用现有验收方式确认研究状态能通过 SSE 更新。
 - 任一关键检查失败时，恢复此前备份的入口配置，重新检查并 reload，再验证旧首页和 Relay。发布目录可以留在原位供排查。
 - 交付时记录提交 SHA、生效的入口配置、各 URL 的结果和浏览器验收结果。
