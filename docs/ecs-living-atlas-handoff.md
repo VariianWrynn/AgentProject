@@ -58,7 +58,7 @@ location ^~ /api/atlas/ {
 
 如访问控制原本写在首页 `location` 内，把适用的规则放到实际提供 HTML 的内部静态路由，并确认入口的安全响应头仍然生效。保留既有的 Relay 页面、静态资源和其余 `/api/` 代理规则。用正在服务的 Nginx 实例执行配置检查和 reload。宿主机 Nginx 示例为 `sudo nginx -t && sudo systemctl reload nginx`。
 
-Atlas 后端接入时，将上述预留前缀替换为实际的同源代理。第一版接口使用 `/api/atlas/v1/`，由新服务定义请求和响应。当前首页无需调用 API。若切换 Relay 的访问地址，编辑 `index.html` 中 `id="relay-link"` 的 `href`，项目详情会复用该地址。
+Atlas 后端接入时，将上述预留前缀替换为实际的同源代理。第一版接口使用 `/api/atlas/v1/`，由新服务定义请求和响应。当前首页无需调用 API。若切换 Relay 的访问地址，同步更新 `index.html` 的页眉和简介入口。项目详情复用页眉链接的地址。
 
 ## 验收与回退
 

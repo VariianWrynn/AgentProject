@@ -1,10 +1,10 @@
-# 在 ECS 为 Atlas 首页和 Relay 工作台补充使用指引
+# 在 ECS 部署新版 Living Atlas 和 Relay 指引
 
-在运行 `varianc.cn` 的 ECS 上实现、部署并验收本次前端改动。Atlas 首页负责解释 Relay 的用途和价值。Relay 工作台负责示范第一步，并把访客带到现有功能。
+从 GitHub 取得交付消息指定的提交，部署仓库内已经实现的两个静态页面，再验收公网入口。
 
-## 获取任务和确认部署版本
+## 获取发布文件
 
-在独立目录从 GitHub 拉取 `codex/living-atlas`，并按交付消息检出固定提交。先试 HTTPS。如果 HTTPS 拉取失败，用 ECS 已配置的 GitHub SSH 凭据重试。第二次克隆使用未占用的目录。
+在独立路径克隆 `codex/living-atlas`。HTTPS 拉取失败时，改用 ECS 已配置的 GitHub SSH 凭据重试，第二次克隆使用未占用的目录。
 
 ```sh
 git clone --branch codex/living-atlas --single-branch \
@@ -16,40 +16,54 @@ git clone --branch codex/living-atlas --single-branch \
   git@github.com:VariianWrynn/AgentProject.git "$HOME/living-atlas-onboarding-ssh"
 ```
 
-确认线上 Atlas 静态文件、Relay 网关镜像、当前源码版本和实际启用的功能。在与线上 Relay 匹配的源码上实现 Relay 改动，避免用任务分支覆盖 ECS 上的部署差异。如果 Atlas 尚未上线，按 [Atlas 部署手册](ecs-living-atlas-handoff.md) 完成首页切换。
+进入拉取成功的目录，检出并核对交付消息中的完整 SHA，确认工作树干净。记录当前 Atlas 与 Relay 的入口、部署文件来源及回退版本。
 
-## 在 Living Atlas 首页介绍 Relay
+```sh
+release_sha=$(git rev-parse HEAD)
+release_dir="/var/www/living-atlas/$release_sha"
+sudo install -d -m 0755 "$release_dir"
+sudo install -m 0644 living-atlas/index.html "$release_dir/index.html"
+sudo install -m 0644 frontend/public/relay.html "$release_dir/relay.html"
+cmp living-atlas/index.html "$release_dir/index.html"
+cmp frontend/public/relay.html "$release_dir/relay.html"
+```
 
-在 `living-atlas/index.html` 现有图册里加入一段直接可读的 RELAY 介绍。访客首次打开桌面或移动端首页时，无需悬停或展开项目节点就能看到它。沿用现有主题、地图和节点交互。
+## 部署 Atlas 首页
 
-可用文案如下。
+如果 Atlas 已上线，把现有内部静态路由的 `alias` 切换为本次发布目录的 `index.html`。如果尚未上线，按 [Atlas 部署手册](ecs-living-atlas-handoff.md) 配置首页和预留 API 路由。切换前备份入口配置，修改后校验并 reload。
 
-> **Relay · 能源研究工作台**
->
-> 输入一个研究问题，Relay 会拟定计划、检索资料并分析数据，生成带引用的报告。你可以回查关键结论的来源，并将报告导出为 Markdown。
->
-> **打开 Relay →**
+## 部署 Relay 页面
 
-「打开 Relay」复用同域 `/relay.html` 地址。现有页眉和项目详情里的 Relay 链接也应继续可用。
+确认 `/relay.html` 的实际文件来源。替换前比对线上 HTML、`relay-layout.css` 和 `relay-live.js` 与本次提交父版本的对应文件。比如在发布 checkout 中运行以下命令来取得 SHA-256，再与线上文件比较。
 
-## 在 Relay 工作台补充上手指引
+```sh
+for file in relay.html relay-layout.css relay-live.js; do
+  git show "HEAD^:frontend/public/$file" | sha256sum
+done
+```
 
-在当前 `/relay.html` 的工作台里，给首次访问或处于空白项目状态的用户显示一段简短指引。保留直接进入现有项目的流程，让首次访问者也能直接使用输入框。提示文案可以用这个例子。
+如果线上 HTML 已等于本次发布文件，可直接验收。若实际文件与基线不同，报告差异并保留当前 Relay 版本，避免覆盖 ECS 上的独立改动。比较时从实际服务文件读取，避免使用缓存或代理注入后的副本。
 
-> 提出一个研究问题，例如「比较近两年国内光伏装机的变化，并解释主要驱动因素。」提交后，在工作台查看研究进度、报告和引用。
+- 若现有站点从宿主机静态目录提供 Relay，沿用该目录和现有发布方式，备份并原子替换 `relay.html`。
+- 若现有站点从 Compose 的 `nginx` 服务提供 Relay，将本次发布的 `relay.html` 作为只读文件挂载到 `/usr/share/nginx/html/relay.html`。若已有该文件或整个站点目录的挂载，更新现有挂载指向的发布文件。若当前由镜像提供，给现有 Compose 部署添加持久化覆盖文件，内容如下。用本次 SHA 替换 `COMMIT_SHA`，以原项目名、原环境文件和原 Compose 文件列表运行校验，在末尾加上新覆盖文件。核对配置中的镜像 ID 与正在运行的网关一致，再重建单个网关容器，应用新挂载。后续管理网关时也要加载该覆盖文件。
 
-在指引里提供两个可点击入口，并复用当前视图切换逻辑。
+```yaml
+services:
+  nginx:
+    volumes:
+      - type: bind
+        source: /var/www/living-atlas/COMMIT_SHA/relay.html
+        target: /usr/share/nginx/html/relay.html
+        read_only: true
+        bind:
+          create_host_path: false
+```
 
-- **项目管理** — 新建研究项目，或回到已有项目查看进度和结果。
-- **知识库** — 查看当前项目已采纳的资料。
+使用完整的 Compose 参数先执行 `config --quiet`，再执行 `up -d --no-deps --no-build --pull never nginx`。沿用现有 Relay API、SSE 和访问控制。
 
-如果线上版本对不同用户提供不同功能，按当前会话的访问权限展示对应动作。示例问题由用户主动提交。沿用现有访问控制、研究 API 和 SSE。
+## 验收和回退
 
-## 发布和验收
-
-用 ECS 现有前端发布方式部署。将最终页面改动保存在 Git 中，记录 Atlas 和 Relay 的实现提交及部署版本。切换前保留上一版 Atlas 文件、Relay 前端构建或镜像，以及需要改动的入口配置。
-
-1. 用桌面和窄屏浏览器打开公网首页，确认 Relay 简介可见、地图节点可用，页眉、简介和项目详情都能进入同域 `/relay.html`。
-2. 用新会话直接打开 Relay，检查使用指引。从指引分别点击「项目管理」和「知识库」，确认打开真实视图。从有已有项目的会话检查项目恢复和返回工作台。
-3. 核对 `/api/health`、一次实际研究的 SSE 进度，以及 `/api/atlas/v1/` 当前的预留响应。若关键检查失败，恢复受影响页面的上一版本并复查。
-4. 回报实现提交、部署版本、首页和 Relay 的实测结果，以及具体回退方式。
+1. 在桌面和窄屏浏览器打开公网首页。确认 Relay 简介无需悬停即可阅读，地图可交互，页眉、简介和项目详情的链接都进入同域 `/relay.html`。
+2. 用新浏览器会话打开 Relay。确认空工作台显示示例、输入框可用，「项目管理」和「知识库」打开原有视图。用已有项目的会话检查工作台和项目知识库。
+3. 确认 Relay 的 CSS、JS 和 `/api/health` 正常，实际研究仍能接收 SSE 更新，`/api/atlas/v1/` 在后端接入前返回 `404`。
+4. 若验收失败，恢复原 Atlas 入口配置或原 Relay 文件及挂载，再复验。回报发布提交、实际修改的配置及浏览器和 SSE 验收结果。
