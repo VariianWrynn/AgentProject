@@ -72,6 +72,25 @@ services:
 
 使用完整的 Compose 参数先执行 `config --quiet`，再执行 `up -d --no-deps --no-build --pull never nginx`。沿用现有 Relay API、SSE 和访问控制。
 
+## 为公开静态文件启用压缩
+
+检查实际 HTTPS 入口的响应。如果入口是 Nginx 且页面未压缩，将以下指令合入提供 Atlas HTML 的内部路由，以及提供 Relay HTML、CSS 和 JavaScript 的现有静态路由。上游或 CDN 已压缩时沿用现有配置。配置只作用于公开静态文件，研究 API 和 SSE 路由沿用现有响应设置。[Nginx gzip 文档](https://nginx.org/en/docs/http/ngx_http_gzip_module.html)
+
+```nginx
+gzip on;
+gzip_vary on;
+gzip_types text/css application/javascript text/javascript;
+```
+
+备份配置并执行 `nginx -t` 后再重载。在公网入口发送支持 gzip 的 GET 请求，检查 HTML、CSS 和 JS 返回 `Content-Encoding: gzip`，并再次验收研究进度。
+
+```sh
+site=https://varianc.cn
+for path in / /relay.html /relay-layout.css /relay-live.js; do
+  curl -fsS -H 'Accept-Encoding: gzip' -D - -o /dev/null "$site$path"
+done
+```
+
 ## 验收和回退
 
 1. 在桌面和窄屏浏览器打开公网首页。确认首次访问和刷新都显示整张地图。GitHub 头像应显示在原点，点击头像可回到地图原点。悬停或聚焦节点时，详情保持关闭。点击 RELAY 节点后，确认能阅读项目介绍、用法、功能和价值。确认右下角的比例尺随窗口尺寸和地图缩放调整尺身、刻度及分段数，标尺下方省略说明文字。详情内的「打开 Relay」链接进入同域 `/relay.html`。
@@ -80,3 +99,5 @@ services:
 4. 若验收失败，恢复原 Atlas 入口配置或原 Relay 文件及挂载，再复验。回报发布提交、实际修改的配置及浏览器和 SSE 验收结果。
 
 新增页面时，在同一个触屏回归中加入相应入口和关键操作。至少覆盖窄屏手机、竖屏平板、横屏平板和桌面，检查主要内容、操作按钮和表单都能通过可见界面触达。
+
+若需复测 Atlas 卡顿，运行 `node frontend/scripts/verify-mobile.mjs --atlas-perf`。脚本以 390×844、4 倍 CPU 降速交替加载对照版和当前版。它记录首屏内容绘制、首屏长任务及节点点击后的绘制帧，并检查触屏首页和详情都无需重绘等高线画布。

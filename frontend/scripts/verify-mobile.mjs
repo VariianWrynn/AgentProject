@@ -12,7 +12,10 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const chromePath = process.env.CHROME_PATH || (process.platform === 'win32'
   ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
   : 'chromium')
-const baseline = process.env.ATLAS_BASELINE || '5e4c6bcb3581356ace4854e30e8f0ae3fe104ac3'
+const atlasPerf = process.argv.includes('--atlas-perf')
+const baseline = process.env.ATLAS_BASELINE || (atlasPerf
+  ? 'c74b18b65fea8a23abb8e0e750581595534219f8'
+  : '5e4c6bcb3581356ace4854e30e8f0ae3fe104ac3')
 const routes = new Map([
   ['/', ['living-atlas/index.html', 'text/html']],
   ['/relay.html', ['frontend/public/relay.html', 'text/html']],
@@ -20,6 +23,10 @@ const routes = new Map([
   ['/relay-live.js', ['frontend/public/relay-live.js', 'text/javascript']],
   ['/demo/research-case.json', ['frontend/public/demo/research-case.json', 'application/json']],
 ])
+const atlasFiles = atlasPerf ? {
+  baseline: execFileSync('git', ['show', `${baseline}:living-atlas/index.html`], { cwd: root }),
+  current: await readFile(join(root, 'living-atlas/index.html')),
+} : null
 const research = new Map()
 const json = (response, value) => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
 
@@ -64,7 +71,9 @@ const server = createServer(async (request, response) => {
   }
   const [file, type] = route
   try {
-    const bytes = old ? execFileSync('git', ['show', `${baseline}:${file}`], { cwd: root }) : await readFile(join(root, file))
+    const bytes = atlasFiles && file === 'living-atlas/index.html'
+      ? atlasFiles[old ? 'baseline' : 'current']
+      : old ? execFileSync('git', ['show', `${baseline}:${file}`], { cwd: root }) : await readFile(join(root, file))
     response.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` }).end(bytes)
   } catch {
     response.writeHead(500).end()
@@ -127,8 +136,9 @@ try {
   }
   const element = selector => `document.querySelector(${JSON.stringify(selector)})`
   const open = async (path, ready) => {
+    const previousDocument = await evaluate('performance.timeOrigin')
     await send('Page.navigate', { url: site + path })
-    await until(`location.href === ${JSON.stringify(site + path)} && (${ready})`)
+    await until(`performance.timeOrigin !== ${previousDocument} && location.href === ${JSON.stringify(site + path)} && (${ready})`)
   }
   const viewport = async (width, height, mobile) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile })
@@ -166,103 +176,143 @@ try {
     };
   ` })
 
-  await viewport(1440, 900, false)
-  const relayReady = '!!document.querySelector("#mainNav button")'
-  const desktop = async prefix => {
-    await open(prefix + '/relay.html', relayReady)
-    return evaluate(`['.global-header','.sidebar','#projectHead','#canvasScroll','.chat-bar','.zoom-dock'].map(selector => {
-      const element = document.querySelector(selector);
-      const rect = element.getBoundingClientRect();
-      return [rect.x,rect.y,rect.width,rect.height];
-    })`)
-  }
-  assert.deepEqual(await desktop(''), await desktop('/baseline'), 'Desktop Relay keeps the same layout')
-  const desktopAtlas = async prefix => {
-    await open(prefix + '/', 'document.querySelector("#world").style.transform !== ""')
-    return evaluate(`['#brand','#origin','.node[data-id=relay]','#cart-scale'].map(selector => {
-      const rect = document.querySelector(selector).getBoundingClientRect();
-      return [rect.x,rect.y,rect.width,rect.height];
-    })`)
-  }
-  assert.deepEqual(await desktopAtlas(''), await desktopAtlas('/baseline'), 'Desktop Atlas keeps the same layout')
-
-  if (process.argv.includes('--baseline')) {
-    for (const [width, height] of [[390, 844], [768, 1024]]) {
-      await viewport(width, height, true)
-      await open('/baseline/', '!!document.querySelector(".node[data-id=relay]")')
-      await wait(400)
-      const before = await evaluate('atlasContourDraws')
-      await wait(600)
-      const repaints = await evaluate('atlasContourDraws') - before
-      const mapTarget = await checkTarget('.node[data-id=relay]')
-      await open('/baseline/relay.html', relayReady)
-      const composer = await checkTarget('#chatInput')
-      await touch('#mainNav [data-view=projects]')
-      const projects = await checkTarget('#otherView [data-action=newProject]')
-      await touch('#otherView [data-action=newProject]')
-      await evaluate(`document.querySelector('#newProjectTitle').value = 'Baseline';`)
-      await touch('#modalContent [data-action=saveProject]')
-      const activeComposer = await checkTarget('#chatInput')
-      console.log(JSON.stringify({ width, height, atlas: { repaints, relayNode: mapTarget }, relay: { composer, projects, activeComposer } }))
+  if (atlasPerf) {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.atlasLongTasks = [];
+      new PerformanceObserver(list => atlasLongTasks.push(...list.getEntries()))
+        .observe({type:'longtask', buffered:true});
+      addEventListener('click', event => {
+        if (event.target.closest('.node[data-id=relay]')) {
+          performance.mark('atlas-open');
+          requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('atlas-open-frame')));
+        }
+      }, true);
+    ` })
+    await viewport(390, 844, true)
+    await send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    await send('Network.enable')
+    await send('Network.setCacheDisabled', { cacheDisabled: true })
+    const samples = { baseline: [], current: [] }
+    for (let run = 0; run < 5; run++) {
+      const order = run % 2 === 0 ? ['baseline', 'current'] : ['current', 'baseline']
+      for (const kind of order) {
+        const path = kind === 'baseline' ? '/baseline/' : '/'
+        await open(path, '!!document.querySelector(".node[data-id=relay]")')
+        await until('!!performance.getEntriesByName("first-contentful-paint")[0]')
+        await wait(300)
+        const startup = await evaluate('({fcp:performance.getEntriesByName("first-contentful-paint")[0].startTime,long:atlasLongTasks.reduce((sum,t)=>sum+t.duration,0),draws:atlasContourDraws})')
+        await touch('.node[data-id=relay]')
+        await until('!!document.querySelector("#unfold.visible #content a[href=\x27/relay.html\x27]") && performance.getEntriesByName("atlas-open-frame").length')
+        await wait(150)
+        const detail = await evaluate('({open:performance.getEntriesByName("atlas-open-frame")[0].startTime-performance.getEntriesByName("atlas-open")[0].startTime,draws:atlasContourDraws})')
+        samples[kind].push({ ...startup, open: detail.open, detailDraws: detail.draws - startup.draws })
+      }
+    }
+    console.log(JSON.stringify(samples, null, 2))
+    assert.deepEqual(errors.map(error => error.exception?.description || error.text), [])
+    if (!process.argv.includes('--baseline')) {
+      assert.ok(samples.current.every(sample => sample.draws === 0 && sample.detailDraws === 0),
+        'Mobile navigation and details do not draw the contour canvas')
     }
   } else {
-    for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768]]) {
-      await viewport(width, height, true)
-      await open('/', '!!document.querySelector(".node[data-id=relay]")')
-      await wait(400)
-      const before = await evaluate('atlasContourDraws')
-      await wait(600)
-      assert.equal(await evaluate('atlasContourDraws'), before, 'Atlas idle contours stop repainting on touch')
-      const node = await checkTarget('.node[data-id=relay]')
-      assert.ok(node.left >= 0 && node.right <= width && node.height >= 44, 'Relay map node fits the viewport and has a touch target')
-      await touch('.node[data-id=relay]')
-      await until('!!document.querySelector("#unfold.visible #content a[href=\x27/relay.html\x27]")')
-      await touch('#content a[href="/relay.html"]')
-      await until(relayReady)
-      assert.ok((await checkTarget('#chatInput'))?.hit, 'Research composer is tappable')
-      await touch('#mainNav [data-view=projects]')
-      await until('document.querySelector("#otherView h2")?.textContent === "项目管理"')
-      await touch('#otherView [data-action=newProject]')
-      await until('!!document.querySelector("#newProjectTitle")')
-      await evaluate(`document.querySelector('#newProjectTitle').value = '移动端研究 ${width}';`)
-      await touch('#modalContent [data-action=saveProject]')
-      await until(`document.querySelector('#projectSummary h1')?.textContent === '移动端研究 ${width}'`)
-      await touch('#mainNav [data-view=knowledge]')
-      await until('document.querySelector("#otherView h2")?.textContent === "项目知识库"')
-      await touch('#mainNav [data-view=chat]')
-      await until('document.querySelector("#otherView h2")?.textContent === "对话记录"')
-      await touch('#mainNav [data-view=settings]')
-      await until('!!document.querySelector("#settingsTheme")')
-      await touch('#modalContent [data-action=closeModal]')
-      await touch('#mainNav [data-view=workspace]')
-      assert.ok((await checkTarget('#chatInput'))?.hit, 'Composer remains tappable with an open project')
-      await evaluate(`document.querySelector('#chatInput').value = 'Solar test ${width}';`)
-      await touch('#sendIcon')
-      await until('document.querySelector("#stage-1 .node-status")?.textContent === "执行中"', 'Live stage updates after SSE')
-      const run = [...research.entries()].at(-1)
-      assert.ok(run?.[1].sse && run[1].report, 'SSE attached and the research request reached the test backend')
-      json(run[1].report, { run_id: run[0], title: '移动端报告', summary: '测试结果', references: [] })
-      run[1].sse.end()
-      await until('document.querySelector("#stage-7 .node-status")?.textContent === "已完成"', 'Final report stage becomes ready')
-      await touch('#stage-7 .node-top')
-      await until('!!document.querySelector("#modalContent .report-paper")', 'Final report opens from the last stage')
-      const downloadPath = join(profile, `export-${width}`)
-      await mkdir(downloadPath)
-      await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath, eventsEnabled: true })
-      const previousDownloads = downloads.size
-      await touch('#modalContent .report-paper [data-action=exportReport]')
-      for (let attempt = 0; downloads.size === previousDownloads && attempt < 30; attempt++) await wait(100)
-      assert.equal(downloads.size, previousDownloads + 1, 'Markdown export completes')
-      assert.match(await readFile(join(downloadPath, 'RELAY_Research_Report.md'), 'utf8'), /移动端报告/)
-      await touch('#modalContent [data-action=closeModal]')
-      console.log(`${width}x${height}: Atlas map and Relay link, project creation, composer, knowledge, history, settings, SSE update and report passed.`)
+    await viewport(1440, 900, false)
+    const relayReady = '!!document.querySelector("#mainNav button")'
+    const desktop = async prefix => {
+      await open(prefix + '/relay.html', relayReady)
+      return evaluate(`['.global-header','.sidebar','#projectHead','#canvasScroll','.chat-bar','.zoom-dock'].map(selector => {
+        const element = document.querySelector(selector);
+        const rect = element.getBoundingClientRect();
+        return [rect.x,rect.y,rect.width,rect.height];
+      })`)
     }
-    await viewport(390, 430, true)
-    await until('innerHeight === 430')
-    assert.ok((await checkTarget('#chatInput'))?.hit, 'Composer remains usable in a short visual viewport')
-    console.log('Desktop layout comparison and short mobile viewport passed.')
+    assert.deepEqual(await desktop(''), await desktop('/baseline'), 'Desktop Relay keeps the same layout')
+    const desktopAtlas = async prefix => {
+      await open(prefix + '/', 'document.querySelector("#world").style.transform !== ""')
+      return evaluate(`['#brand','#origin','.node[data-id=relay]','#cart-scale'].map(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return [rect.x,rect.y,rect.width,rect.height];
+      })`)
+    }
+    assert.deepEqual(await desktopAtlas(''), await desktopAtlas('/baseline'), 'Desktop Atlas keeps the same layout')
+
+    if (process.argv.includes('--baseline')) {
+      for (const [width, height] of [[390, 844], [768, 1024]]) {
+        await viewport(width, height, true)
+        await open('/baseline/', '!!document.querySelector(".node[data-id=relay]")')
+        await wait(400)
+        const before = await evaluate('atlasContourDraws')
+        await wait(600)
+        const repaints = await evaluate('atlasContourDraws') - before
+        const mapTarget = await checkTarget('.node[data-id=relay]')
+        await open('/baseline/relay.html', relayReady)
+        const composer = await checkTarget('#chatInput')
+        await touch('#mainNav [data-view=projects]')
+        const projects = await checkTarget('#otherView [data-action=newProject]')
+        await touch('#otherView [data-action=newProject]')
+        await evaluate(`document.querySelector('#newProjectTitle').value = 'Baseline';`)
+        await touch('#modalContent [data-action=saveProject]')
+        const activeComposer = await checkTarget('#chatInput')
+        console.log(JSON.stringify({ width, height, atlas: { repaints, relayNode: mapTarget }, relay: { composer, projects, activeComposer } }))
+      }
+    } else {
+      for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768]]) {
+        await viewport(width, height, true)
+        await open('/', '!!document.querySelector(".node[data-id=relay]")')
+        await wait(400)
+        const before = await evaluate('atlasContourDraws')
+        await wait(600)
+        assert.equal(await evaluate('atlasContourDraws'), before, 'Atlas idle contours stop repainting on touch')
+        const node = await checkTarget('.node[data-id=relay]')
+        assert.ok(node.left >= 0 && node.right <= width && node.height >= 44, 'Relay map node fits the viewport and has a touch target')
+        await touch('.node[data-id=relay]')
+        await until('!!document.querySelector("#unfold.visible #content a[href=\x27/relay.html\x27]")')
+        await touch('#content a[href="/relay.html"]')
+        await until(relayReady)
+        assert.ok((await checkTarget('#chatInput'))?.hit, 'Research composer is tappable')
+        await touch('#mainNav [data-view=projects]')
+        await until('document.querySelector("#otherView h2")?.textContent === "项目管理"')
+        await touch('#otherView [data-action=newProject]')
+        await until('!!document.querySelector("#newProjectTitle")')
+        await evaluate(`document.querySelector('#newProjectTitle').value = '移动端研究 ${width}';`)
+        await touch('#modalContent [data-action=saveProject]')
+        await until(`document.querySelector('#projectSummary h1')?.textContent === '移动端研究 ${width}'`)
+        await touch('#mainNav [data-view=knowledge]')
+        await until('document.querySelector("#otherView h2")?.textContent === "项目知识库"')
+        await touch('#mainNav [data-view=chat]')
+        await until('document.querySelector("#otherView h2")?.textContent === "对话记录"')
+        await touch('#mainNav [data-view=settings]')
+        await until('!!document.querySelector("#settingsTheme")')
+        await touch('#modalContent [data-action=closeModal]')
+        await touch('#mainNav [data-view=workspace]')
+        assert.ok((await checkTarget('#chatInput'))?.hit, 'Composer remains tappable with an open project')
+        await evaluate(`document.querySelector('#chatInput').value = 'Solar test ${width}';`)
+        await touch('#sendIcon')
+        await until('document.querySelector("#stage-1 .node-status")?.textContent === "执行中"', 'Live stage updates after SSE')
+        const run = [...research.entries()].at(-1)
+        assert.ok(run?.[1].sse && run[1].report, 'SSE attached and the research request reached the test backend')
+        json(run[1].report, { run_id: run[0], title: '移动端报告', summary: '测试结果', references: [] })
+        run[1].sse.end()
+        await until('document.querySelector("#stage-7 .node-status")?.textContent === "已完成"', 'Final report stage becomes ready')
+        await touch('#stage-7 .node-top')
+        await until('!!document.querySelector("#modalContent .report-paper")', 'Final report opens from the last stage')
+        const downloadPath = join(profile, `export-${width}`)
+        await mkdir(downloadPath)
+        await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath, eventsEnabled: true })
+        const previousDownloads = downloads.size
+        await touch('#modalContent .report-paper [data-action=exportReport]')
+        for (let attempt = 0; downloads.size === previousDownloads && attempt < 30; attempt++) await wait(100)
+        assert.equal(downloads.size, previousDownloads + 1, 'Markdown export completes')
+        assert.match(await readFile(join(downloadPath, 'RELAY_Research_Report.md'), 'utf8'), /移动端报告/)
+        await touch('#modalContent [data-action=closeModal]')
+        console.log(`${width}x${height}: Atlas map and Relay link, project creation, composer, knowledge, history, settings, SSE update and report passed.`)
+      }
+      await viewport(390, 430, true)
+      await until('innerHeight === 430')
+      assert.ok((await checkTarget('#chatInput'))?.hit, 'Composer remains usable in a short visual viewport')
+      console.log('Desktop layout comparison and short mobile viewport passed.')
+    }
+    assert.deepEqual(errors.map(error => error.exception?.description || error.text), [], 'No uncaught page error')
   }
-  assert.deepEqual(errors.map(error => error.exception?.description || error.text), [], 'No uncaught page error')
 } finally {
   socket?.close()
   chrome.kill()
