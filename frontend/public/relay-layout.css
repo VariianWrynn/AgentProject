@@ -387,3 +387,296 @@ body[data-research-mode="demo"] [data-action="newProject"] {
 .node-detail-body .score-rule {
   font-size: 13px;
 }
+
+.relay-compact #app {
+  display: grid;
+  grid-template:
+    "brand utilities" auto
+    "navigation navigation" auto
+    "content content" minmax(0, 1fr)
+    "composer composer" auto / minmax(0, 1fr) auto;
+  width: 100%;
+  height: var(--relay-viewport-height, 100dvh);
+  padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right))
+    env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left));
+  gap: 6px;
+  background: var(--bg);
+}
+
+.relay-compact :is(.global-header, .utility-dock, .sidebar, .project-head,
+    .camera-toolbar, .canvas-scroll, .other-view, .evidence-panel, .chat-bar) {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  zoom: 1;
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.relay-compact :is(.glass, .world-node, .project-head, .other-view,
+    .modal, .modal-overlay, .toast) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.relay-compact :is(.global-header, .utility-dock, .sidebar, .project-head,
+    .camera-toolbar, .other-view, .evidence-panel, .chat-bar, .modal) {
+  background: var(--glass-strong);
+}
+
+.relay-compact :is(.global-header, .utility-dock) {
+  min-height: 46px;
+  padding: 0 8px;
+}
+
+.relay-compact .global-header { grid-area: brand; }
+.relay-compact .utility-dock { grid-area: utilities; }
+.relay-compact .sidebar { grid-area: navigation; max-height: none; padding: 3px; }
+.relay-compact .chat-bar { grid-area: composer; min-height: 52px; padding: 4px 6px 4px 10px; }
+
+.relay-compact :is(.sidebar > :not(nav), .dot-grid, .zoom-dock, .workflow-map,
+    .source-hover-portal, .world-grid, .world-edges) {
+  display: none;
+}
+
+.relay-compact :is(button, a) { touch-action: manipulation; }
+
+.relay-compact #mainNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.relay-compact #mainNav .side-link {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 44px;
+  width: auto;
+  padding: 4px 8px;
+  gap: 4px;
+}
+
+.relay-compact .utility-dock button {
+  width: 42px;
+  height: 42px;
+}
+
+.relay-compact .chat-bar textarea,
+.relay-compact .modal :is(input, textarea, select),
+.relay-compact .other-view input {
+  font-size: 16px;
+}
+
+.relay-compact .chat-bar .chat-send {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.relay-compact .center-area {
+  grid-area: content;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  inset: auto;
+  min-height: 0;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.relay-compact .project-head {
+  display: block;
+  padding: 8px 12px;
+}
+
+.relay-compact .project-summary {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.relay-compact .project-summary h1 {
+  margin: 0 0 3px;
+  white-space: normal;
+}
+
+.relay-compact .project-summary :is(h1, .summary-description) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 0 0 3px;
+  overflow: hidden;
+}
+
+.relay-compact .project-summary .summary-meta { flex-wrap: wrap; }
+
+.relay-compact .camera-toolbar {
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  padding: 3px;
+}
+
+.relay-compact :is(.camera-toolbar, .onboarding-actions, .other-top-actions, .modal) .btn {
+  min-height: 40px;
+}
+
+.relay-compact :is(.canvas-scroll, .other-view) {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 4px 12px;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  touch-action: auto;
+  mask-image: none;
+  scroll-behavior: auto;
+}
+
+.relay-compact .other-view {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.relay-compact .timeline {
+  position: static;
+  width: 100%;
+  height: auto;
+  display: grid;
+  gap: 8px;
+  transform: none !important;
+  will-change: auto;
+}
+
+.relay-compact .world-node {
+  position: static;
+  width: 100%;
+  height: auto !important;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 12px;
+  transform: none;
+  transition: none;
+  box-shadow: none;
+}
+
+.relay-compact .world-node .node-top {
+  min-height: 44px;
+  height: auto;
+  gap: 7px;
+}
+
+.relay-compact .world-node .compact-desc {
+  margin: 4px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.relay-compact :is(.node-ident, .node-ident b, .node-ident small, .other-top-actions) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.relay-compact .node-status { white-space: nowrap; }
+
+.relay-compact .canvas-empty.relay-onboarding {
+  position: static;
+  width: min(100%, 560px);
+  margin: 16px auto 0;
+  transform: none;
+}
+
+.relay-compact .evidence-panel {
+  display: flex;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  margin: 0 0 12px;
+  padding: 9px 9px 3px;
+  transform: none;
+}
+
+.relay-compact #relay-evidence-toggle {
+  position: static;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  order: -1;
+  width: 100%;
+  height: 44px;
+  opacity: 1;
+  transform: none;
+}
+
+.relay-compact #relay-evidence-toggle::before { content: attr(aria-label); }
+
+.relay-compact .evidence-panel .evidence-header { order: -2; }
+
+.relay-compact .evidence-panel :is(.source-section, .source-list) {
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+}
+
+.relay-compact .source-controls {
+  opacity: 1;
+  visibility: visible;
+}
+
+.relay-compact .modal-overlay {
+  height: var(--relay-viewport-height, 100dvh);
+  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+}
+
+.relay-compact .modal {
+  width: min(100%, 760px);
+  max-height: 100%;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+}
+
+.relay-compact .node-detail-modal {
+  display: flex;
+  flex-direction: column;
+}
+
+.relay-compact .node-detail-body {
+  min-height: 0;
+  padding: 8px;
+}
+
+.relay-compact .node-detail-header { padding: 0 0 8px; }
+
+.relay-compact :is(.node-detail-header, .modal-top) .icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.relay-compact .other-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.relay-compact .compact-delete-project {
+  justify-self: end;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+
+.relay-compact .other-top-actions { flex-wrap: wrap; }
+
+.relay-compact .toast-layer {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  max-width: min(350px, calc(100% - 24px));
+  pointer-events: none;
+}
+
+.relay-compact .toast-layer button { pointer-events: auto; }
